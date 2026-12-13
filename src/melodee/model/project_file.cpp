@@ -850,6 +850,16 @@ std::vector<uint8_t> save_project(const Project& project, const PatternBank& pat
         for (unsigned n = 0; n < sampler_pads; ++n) if (tr.pads[n].used() && !tr.pads[n].plain_layers()) write_layers(w, n, tr.pads[n]);
         w.end(at);
     }
+    for (unsigned t = 0; t < track_count; ++t) { // issue 162: pads with a forced play mode: track, then pad and mode
+        const auto& tr = project.tracks[t];
+        unsigned own = 0;
+        for (const auto& pad : tr.pads) own += pad.used() && pad.play_force >= 0;
+        if (!own) continue;
+        at = w.begin("PPFM");
+        w.u8(t); w.u8(own);
+        for (unsigned n = 0; n < sampler_pads; ++n) if (tr.pads[n].used() && tr.pads[n].play_force >= 0) { w.u8(n); w.u8(uint8_t(tr.pads[n].play_force)); }
+        w.end(at);
+    }
     for (unsigned t = 0; t < track_count; ++t) { // issue 66: CC layers' controller, where not CC 4: track, then pad and CC
         const auto& tr = project.tracks[t];
         unsigned own = 0;
@@ -1611,6 +1621,14 @@ std::string load_project(const std::vector<uint8_t>& data, Project& target, Patt
             if (t >= track_count) continue;
             unsigned used = r.u8();
             for (unsigned k = 0; k < used && r.ok; ++k) read_layers(r, project->tracks[t].pads.data(), sampler_pads, sample_slots);
+        } else if (name == "PPFM") { // issue 162: pads' forced play mode; without it each zone plays as loaded
+            unsigned t = r.u8();
+            if (t >= track_count) continue;
+            unsigned own = r.u8();
+            for (unsigned k = 0; k < own && r.ok; ++k) {
+                unsigned n = r.u8(), force = r.u8();
+                if (r.ok && n < sampler_pads && force <= 1) project->tracks[t].pads[n].play_force = int8_t(force);
+            }
         } else if (name == "LYCC") { // issue 66: CC layers' controller; without it CC 4
             unsigned t = r.u8();
             if (t >= track_count) continue;
