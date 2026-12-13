@@ -470,6 +470,8 @@ struct ZoneTrim {
     uint16_t zone = 0;   // the zone's place in its instrument
     int8_t tune = 0;     // cents
     int16_t level = 0;   // tenths of a dB
+    // The zone's own play mode (ZONES' Shift + Chop, issue 162): -1 the file's, 0 one shot, 1 note on.
+    int8_t play = -1;
     bool used() const { return pad != 0xff; }
 };
 using ZoneTrims = std::array<ZoneTrim, max_zone_trims>;
@@ -478,19 +480,35 @@ inline const ZoneTrim* find_trim(const ZoneTrims& trims, unsigned pad, unsigned 
     return nullptr;
 }
 // Zone `zone` of pad `pad`'s instrument (sample slot `slot`) at `tune` and `level`: a trim of none is taken away;
-// false when every trim is in use.
+// false when every trim is in use. A kept play mode stays.
 inline bool set_trim(ZoneTrims& trims, unsigned pad, unsigned zone, unsigned slot, int tune, int level) {
     ZoneTrim* free = nullptr;
     for (auto& t : trims) {
         if (t.used() && t.pad == pad && t.zone == zone) { free = &t; break; }
         if (!t.used() && !free) free = &t;
     }
-    const bool none = !tune && !level;
+    const int8_t play = free && free->used() ? free->play : int8_t(-1);
+    const bool none = !tune && !level && play < 0;
     if (!free) return none;
     if (none) { if (free->used()) *free = ZoneTrim {}; return true; }
     free->pad = uint8_t(pad); free->zone = uint16_t(zone); free->slot = uint16_t(slot);
     free->tune = int8_t(std::clamp(tune, -zone_trim_cents, zone_trim_cents));
     free->level = int16_t(std::clamp(level, zone_trim_low, zone_trim_high));
+    free->play = play;
+    return true;
+}
+// Zone `zone`'s own play mode: -1 the file's (a flip taken away), else 0 one shot or 1 note on. A flip with no
+// tune or level of its own keeps no trim; false when every trim is in use.
+inline bool set_trim_play(ZoneTrims& trims, unsigned pad, unsigned zone, unsigned slot, int play) {
+    ZoneTrim* free = nullptr;
+    for (auto& t : trims) {
+        if (t.used() && t.pad == pad && t.zone == zone) { free = &t; break; }
+        if (!t.used() && !free) free = &t;
+    }
+    if (!free) return play < 0;
+    if (play < 0 && !(free->used() && (free->tune || free->level))) { if (free->used()) *free = ZoneTrim {}; return true; }
+    if (!free->used()) { free->pad = uint8_t(pad); free->zone = uint16_t(zone); free->slot = uint16_t(slot); free->tune = 0; free->level = 0; }
+    free->play = int8_t(play);
     return true;
 }
 inline void clear_trims(ZoneTrims& trims, unsigned pad) { for (auto& t : trims) if (t.used() && t.pad == pad) t = ZoneTrim {}; }
