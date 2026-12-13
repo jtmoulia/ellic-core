@@ -162,6 +162,9 @@ struct PadSound {
     uint8_t level = 100;          // 0..127, 100 is unity
     int8_t pan = 0;               // -50..50
     PadPlay play = PadPlay::OneShot;
+    // A keygroup's play mode (Stage PLAY's Shift + K1, issue 162): -1 the file's (each zone as loaded), 0 one
+    // shot, 1 note on (gate): beats every zone's own one shot either way. Only a keygroup offers it.
+    int8_t play_force = -1;
     bool reverse = false;
     uint8_t group = 0;            // mute group 1..16, 0 none: pads in a group cut each other
     uint8_t attack = 0, decay = 100, sustain = 100, release = 20; // 0..100

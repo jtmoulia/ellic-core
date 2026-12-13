@@ -144,14 +144,20 @@ void SamplerEngine::start(Voice& v, const PadSound& sound, int pad, int velocity
     if (zone) {
         v.zone = true; v.key = key; v.off_by = zone->off_by;
         v.multi = multi; v.zone_index = uint32_t(zone - multi->zones.data());
-        v.loop = !zone->one_shot && !v.reverse && zone->loop != ZoneLoop::Off && zone->loop_end > zone->loop_start + 16 && zone->loop_end <= v.end;
+        // A pad's forced play mode (its keygroup's, Stage PLAY's Shift + K1): one shot plays out whole with no
+        // loop, note on gates on release, whatever each zone's file said.
+        const bool forced_shot = sound.play_force == 0;
+        v.loop = !(zone->one_shot || forced_shot) && !v.reverse && zone->loop != ZoneLoop::Off && zone->loop_end > zone->loop_start + 16 && zone->loop_end <= v.end;
         v.loop_at = zone->loop_start; v.loop_hi = zone->loop_end;
         v.loop_held = zone->loop == ZoneLoop::UntilReleased;
     } else loop_setup(v, sound);
     // A sample still being read (the browser's preview) plays what has landed, as a stream plays what is pinned.
     if (!part && data->growth && !data->growth->whole.load(std::memory_order_acquire)) v.grow = data->growth.get();
     v.cloud = sound.cloud && pad < int(sampler_pads) && !v.grow; // not for Chop's audition, nor before all is there
-    v.held = true; v.gate = sound.play == PadPlay::Gate && !(zone && zone->one_shot); v.group = sound.group;
+    v.held = true;
+    v.gate = sound.play_force >= 0 ? sound.play_force > 0
+                                     : sound.play == PadPlay::Gate && !(zone && zone->one_shot);
+    v.group = sound.group;
     if (zone && zone->on_release) v.held = v.gate = v.loop = false; // a release sample plays out once
     aim(v, sound, zone, multi, key);
     settle(v);
@@ -569,8 +575,11 @@ void SamplerEngine::refresh(Voice& v) {
         reach(v, *sound);
         if (v.choked) return;
     }
-    // Its play mode: a gate already let go ends now, as it would have; a one shot plays on.
-    if (!(zone && zone->on_release)) v.gate = sound->play == PadPlay::Gate && !(zone && zone->one_shot);
+    // Its play mode: a gate already let go ends now, as it would have; a one shot plays on. A pad's forced play
+    // mode (its keygroup's, Stage PLAY's Shift + K1) beats every zone's file setting either way.
+    if (!(zone && zone->on_release))
+        v.gate = sound->play_force >= 0 ? sound->play_force > 0
+                                         : sound->play == PadPlay::Gate && !(zone && zone->one_shot);
     if (v.gate && !v.held && v.env.stage != dsp::Envelope::Stage::Release) { v.env.gate(false); v.filter_env.gate(false); }
     const PadFilter was = v.filter;
     aim(v, *sound, zone, multi, key);
