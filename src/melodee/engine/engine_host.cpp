@@ -3181,7 +3181,8 @@ void EngineHost::leave_pattern(unsigned t, unsigned to) {
 }
 
 // Its follow action comes, on this tick: another of the track's patterns from its top (one with notes, or a silent one
-// with a follow action of its own: issue 190), the same again, or the track stops (silent until a launch or Play). The
+// with a follow action of its own: issue 190; NEXT and PREV: or one a scene keeps beside other tracks' notes: issue
+// 212), the same again, or the track stops (silent until a launch or Play). The
 // shell follows by follows_of().
 void EngineHost::follow(unsigned t) {
     auto& slot = slots[t % track_count];
@@ -3189,6 +3190,9 @@ void EngineHost::follow(unsigned t) {
     slot.follow_do = 0;
     PatternSet filled;
     for (unsigned p = 0; p < pattern_count; ++p) if (!patterns[t][p]->empty() || patterns[t][p]->follow.on()) filled.set(p);
+    if (action == unsigned(FollowAction::Next) || action == unsigned(FollowAction::Previous))
+        for (unsigned p = 0; p < pattern_count; ++p)
+            if (scene_clips_now[t][p / 64].load(std::memory_order_relaxed) >> (p % 64) & 1) filled.set(p);
     int to = follow_target(action, slot.pattern, filled, dice, slot.before);
     follows_now[t].store(follows_now[t].load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
     if (to < 0) { stop_track(t); return; } // STOP
