@@ -6860,6 +6860,21 @@ void keygroup_zone_play() {
         r.engine->note_off(60);
         CHECK(peak_of(r.run(40000), 0) > 0.2f);
     }
+    { // a flip mid-note takes the loop with it: a looping zone flipped to one shot plays out and ends
+        ZoneRig r;
+        r.part(zone_tone(220, 0.5f, 200000));
+        auto& z = r.zone(0); z.root = 60; z.loop = ZoneLoop::On; z.loop_start = 10000; z.loop_end = 20000; z.end = 200000;
+        r.build(PadPlay::Gate);
+        r.engine->set_keyed(true);
+        r.engine->note_on(60, 127);
+        r.run(30000); // round the loop and back
+        ZoneTrims trims;
+        CHECK(set_trim_play(trims, 0, 0, 3, 0));
+        r.engine->set_trims(trims);
+        r.engine->note_off(60);
+        r.run(200000); // past the sample's end: no loop keeps it sounding
+        CHECK(peak_of(r.run(2000), 0) < 0.15f);
+    }
     { // the pad's force beats the zone's flip
         ZoneRig r;
         r.part(zone_tone(220, 0.5f, 200000));

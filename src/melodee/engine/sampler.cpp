@@ -590,10 +590,13 @@ void SamplerEngine::refresh(Voice& v) {
     // mode (its keygroup's Stage PLAY) beats every zone; a zone's own flip (ZONES' Shift + Chop, issue 162) beats
     // the file's.
     if (!(zone && zone->on_release)) {
-        if (sound->play_force >= 0) v.gate = sound->play_force > 0;
-        else {
-            const bool shot = zone ? zone_shot(trims, *zone, v.pad, v.zone_index, sound->sample) : false;
-            v.gate = sound->play == PadPlay::Gate && !shot;
+        const bool shot = sound->play_force >= 0 ? sound->play_force == 0
+                          : zone ? zone_shot(trims, *zone, v.pad, v.zone_index, sound->sample) : false;
+        v.gate = sound->play_force >= 0 ? sound->play_force > 0 : sound->play == PadPlay::Gate && !shot;
+        // A flip heard mid-note takes its loop with it: one shot plays out whole, note on loops as the file does.
+        if (zone) {
+            v.loop = !shot && !v.reverse && zone->loop != ZoneLoop::Off && zone->loop_end > zone->loop_start + 16 && zone->loop_end <= v.end;
+            v.loop_held = zone->loop == ZoneLoop::UntilReleased;
         }
     }
     if (v.gate && !v.held && v.env.stage != dsp::Envelope::Stage::Release) { v.env.gate(false); v.filter_env.gate(false); }
