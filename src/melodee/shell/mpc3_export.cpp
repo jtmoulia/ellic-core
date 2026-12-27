@@ -307,11 +307,16 @@ std::vector<Layer> wav_layers(const Project& project, const PadSound& pad, Mpc3E
     return out;
 }
 
-// An instrument's zones as layers: the first of each round robin, no release samples, WAV files only.
-std::vector<std::pair<SampleZone, Layer>> instrument_layers(const std::string& path, const SfzRead& read, Mpc3Export& report) {
+// An instrument's zones as layers: the first of each round robin, no release samples, WAV files only. A zone's own
+// play mode (its trim's flip, issue 162) goes over the file's: `trims` is the track's, for pad `pad`'s instrument
+// in sample slot `slot`; a zone is its place in the instrument, as the engine counts it.
+std::vector<std::pair<SampleZone, Layer>> instrument_layers(const std::string& path, const SfzRead& read, Mpc3Export& report,
+                                                            const ZoneTrims* trims = nullptr, unsigned pad = 0, unsigned slot = 0) {
     std::vector<std::pair<SampleZone, Layer>> out;
-    for (const auto& region : read.regions) {
-        const auto& zone = region.zone;
+    for (size_t n = 0; n < read.regions.size(); ++n) {
+        const auto& region = read.regions[n];
+        auto zone = region.zone;
+        if (trims) if (const ZoneTrim* trim = find_trim(*trims, pad, unsigned(n), slot); trim && trim->play >= 0) zone.one_shot = trim->play == 0;
         if (zone.on_release || zone.sequence > 1) continue;
         std::string source = fs::path(region.sample).is_absolute() ? region.sample : instrument_zone_file(path, region.sample);
         if (source.empty() || !wav_named(source)) { ++report.skipped_pads; continue; }
@@ -481,7 +486,7 @@ void plan_keygroups(std::vector<std::pair<SampleZone, Layer>>& zones, const SfzR
     for (auto& [zone, layer] : zones) {
         auto same = std::find_if(plan.keys.begin(), plan.keys.end(), [&](const Keygroup& k) {
             return k.low_key == zone.low_key && k.high_key == zone.high_key && k.attack == zone.attack && k.release == zone.release
-                && k.velocity == zone.velocity;
+                && k.velocity == zone.velocity && k.one_shot == zone.one_shot; // a flipped zone is its own keygroup (issue 162)
         });
         if (same == plan.keys.end()) {
             if (plan.keys.size() == mpc_pads) { ++report.skipped_pads; continue; }
@@ -765,7 +770,7 @@ std::string export_mpc3_project(const Project& project, const PatternBank& patte
             }
             std::string why, file, which;
             const auto read = read_instrument(ref.path, &why);
-            auto zones = instrument_layers(ref.path, read, report);
+            auto zones = instrument_layers(ref.path, read, report, &track.zone_trims, n, pad.sample % sample_slots);
             if (zones.empty()) { ++report.skipped_pads; continue; }
             const bool every_key = std::all_of(zones.begin(), zones.end(), [](const auto& z) { return z.first.low_key == 0 && z.first.high_key == 127; });
             if (!keyed && (split_program_pad(ref.path, file, which) || every_key) && zones.size() <= mpc_layers && !pitched[n]) {
